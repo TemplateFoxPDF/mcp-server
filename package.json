@@ -1,7 +1,7 @@
 {
   "name": "@templatefox/mcp-server",
-  "version": "1.13.1",
-  "description": "MCP server for TemplateFox PDF generation API - Generate PDFs from templates via AI assistants",
+  "version": "1.13.2",
+  "description": "MCP server for TemplateFox: your AI assistant writes image templates to our authoring rules, previews and saves them, then renders images and PDFs",
   "author": "TemplateFox",
   "license": "MIT",
   "type": "module",
@@ -14,7 +14,8 @@
   ],
   "scripts": {
     "build": "tsc",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
@@ -31,11 +32,15 @@
     "mcp",
     "mcp-server",
     "model-context-protocol",
-    "pdf",
     "templatefox",
+    "image-generation",
+    "image-template",
+    "pdf",
     "pdf-generation",
     "ai",
-    "claude"
+    "claude",
+    "chatgpt",
+    "codex"
   ],
   "mcpName": "io.github.TemplateFoxPDF/mcp-server",
   "homepage": "https://templatefox.com",

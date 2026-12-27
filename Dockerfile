@@ -12,4 +12,6 @@ RUN npm install --omit=dev
 COPY --from=builder /app/dist ./dist
 EXPOSE 8080
 ENV PORT=8080
+# Unprivileged user shipped with the node image; the app only reads /app.
+USER node
 CMD ["node", "dist/index.js"]

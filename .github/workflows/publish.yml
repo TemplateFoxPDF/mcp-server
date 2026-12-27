@@ -4,6 +4,9 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 jobs:
   publish:
     runs-on: ubuntu-24.04
@@ -13,13 +16,49 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
       - run: npm install
       - run: npm run build
+      # API key as Bearer and in x-api-key, OAuth token, the tool names of before.
+      - run: npm test
       - run: npm publish --access public --provenance
+
+  # The official MCP registry (registry.modelcontextprotocol.io) reads server.json: the
+  # npm package over stdio, and the remote server. A job of its own: the npm package is
+  # out whatever happens here, and a failure shows.
+  registry:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install mcp-publisher
+        run: |
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.45/mcp-publisher_linux_amd64.tar.gz" \
+            | tar xz mcp-publisher
+
+      - name: Log in with the identity of this repository
+        run: ./mcp-publisher login github-oidc
+
+      # The registry checks `mcpName` in the npm package it was just given: the package
+      # can take a moment to be readable.
+      - name: Publish server.json
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if ./mcp-publisher publish; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed, waiting before the next one"
+            sleep 30
+          done
+          exit 1
