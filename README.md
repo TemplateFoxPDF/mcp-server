@@ -46,7 +46,7 @@ Then use `templatefox-mcp-server` as the command instead of `npx`.
 
 | Environment Variable | Required | Description |
 |---|---|---|
-| `TEMPLATEFOX_API_KEY` | Yes | Your API key (starts with `sk_`). Get one at [app.templatefox.com/dashboard/api-keys](https://app.templatefox.com/dashboard/api-keys) |
+| `TEMPLATEFOX_API_KEY` | Yes | Your API key (starts with `sk_`). Get one at [app.templatefox.com/dashboard/api](https://app.templatefox.com/dashboard/api) |
 | `TEMPLATEFOX_BASE_URL` | No | Override API base URL (default: `https://api.templatefox.com`) |
 
 ## Available Tools
@@ -117,7 +117,7 @@ The assistant will:
 
 - [TemplateFox Documentation](https://templatefox.com/docs)
 - [API Reference](https://api.templatefox.com/docs)
-- [Get API Key](https://app.templatefox.com/dashboard/api-keys)
+- [Get API Key](https://app.templatefox.com/dashboard/api)
 - [GitHub](https://github.com/TemplateFoxPDF/mcp-server)
 
 ## License

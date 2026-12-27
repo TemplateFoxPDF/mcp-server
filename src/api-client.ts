@@ -23,7 +23,7 @@ function getApiKey(): string {
     throw new Error(
       "TEMPLATEFOX_API_KEY is required. " +
       "Set it as an environment variable or pass it via the Authorization header. " +
-      "Get your API key at https://app.templatefox.com/dashboard/api-keys"
+      "Get your API key at https://app.templatefox.com/dashboard/api"
     );
   }
   return key;
