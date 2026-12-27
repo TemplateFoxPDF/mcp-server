@@ -10,7 +10,7 @@ import { INSTRUCTIONS } from "./instructions.js";
 
 const SERVER_NAME = "templatefox";
 const SERVER_TITLE = "TemplateFox";
-const SERVER_VERSION = "1.13.1";
+const SERVER_VERSION = "1.14.0";
 
 function createServer(): McpServer {
   const server = new McpServer(

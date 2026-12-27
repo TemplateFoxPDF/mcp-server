@@ -1,6 +1,6 @@
 {
   "name": "@templatefox/mcp-server",
-  "version": "1.13.2",
+  "version": "1.14.0",
   "description": "MCP server for TemplateFox: your AI assistant writes image templates to our authoring rules, previews and saves them, then renders images and PDFs",
   "author": "TemplateFox",
   "license": "MIT",
