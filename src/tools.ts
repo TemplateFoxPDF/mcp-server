@@ -25,6 +25,8 @@ export interface Tool {
     hidden?: string[];
     /** Parameters that an empty text takes off: the route wants null for that. */
     clearable?: string[];
+    /** What is sent when nothing is said, where the route would choose otherwise. */
+    defaults?: Values;
   };
   /** The answer has pictures to show. */
   pictures?: boolean;
@@ -80,7 +82,7 @@ function refusal(text: string): CallToolResult {
 /** What was given, as the route takes it, and the values of what was left out. */
 function valuesOf(tool: Tool, given: Values): Values {
   const { properties } = tool.inputSchema;
-  const values: Values = {};
+  const values: Values = { ...tool.route.defaults };
   for (const [key, property] of Object.entries(properties)) {
     if (inPath(tool, key) && "default" in property) values[key] = property.default;
   }

@@ -3883,7 +3883,7 @@ export const TOOLS: Tool[] = [
   {
     "name": "tableCellUpdate",
     "title": "Update a cell of a table",
-    "description": "Change the text or the look of one cell, by the numbers of its row and its column. Its type makes it a photo, a barcode or a QR code.",
+    "description": "Change the text or the look of one cell, by the numbers of its row and its column (a merged cell answers to every column it covers). Its type makes it a photo, a barcode or a QR code.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3983,7 +3983,7 @@ export const TOOLS: Tool[] = [
   {
     "name": "pageCreate",
     "title": "Add a page to a PDF template",
-    "description": "Add a page to a PDF template, blank or from its HTML, with a format, margins and a mode of its own. A long document does not need it: an infinite page makes as many sheets as its data asks for.",
+    "description": "Add a page to a PDF template, blank or from its HTML, with a format, margins and a mode of its own; the mode does not change later. A long document does not need it: an infinite page makes as many sheets as its data asks for.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4520,7 +4520,7 @@ export const TOOLS: Tool[] = [
   {
     "name": "htmlCheck",
     "title": "Validate template HTML",
-    "description": "Check the HTML of a page without saving it: what would refuse it and how to fix it, what is worth fixing, and the layers or the fields found in it.",
+    "description": "Check the HTML of a page without saving it: what would refuse it and how to fix it, what is worth fixing, the layers of an image and the fields found in it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4824,7 +4824,7 @@ export const TOOLS: Tool[] = [
   {
     "name": "pageHtmlGet",
     "title": "Get template HTML",
-    "description": "Read the whole HTML of a page, to write it again at once with pageHtmlSet. To read or change one part of it, elementGet and the Update tools are shorter.",
+    "description": "Read the whole HTML of a page, to write it again at once with pageHtmlSet: the style of its body can go back as it is. To read or change one part of it, elementGet and the Update tools are shorter.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -5305,7 +5305,7 @@ export const TOOLS: Tool[] = [
         "limit": {
           "type": "integer",
           "description": "How many at most",
-          "default": 300,
+          "default": 20,
           "minimum": 1,
           "maximum": 1000
         },
@@ -5330,7 +5330,10 @@ export const TOOLS: Tool[] = [
       "query": [
         "limit",
         "offset"
-      ]
+      ],
+      "defaults": {
+        "limit": 20
+      }
     }
   }
 ];

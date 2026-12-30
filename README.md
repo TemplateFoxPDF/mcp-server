@@ -185,13 +185,13 @@ Building, changing and looking at a template costs no credit. A PDF or an image 
 | `tableRowCreate` | Add a row to a table: a total, a subtotal, a fixed line |
 | `tableRowUpdate` | Change the texts, the height or the look of a row, by its number (elementGet lists the rows, the header first) |
 | `tableRowDelete` | Delete a row of a table, by its number, the header included |
-| `tableCellUpdate` | Change the text or the look of one cell, by the numbers of its row and its column |
+| `tableCellUpdate` | Change the text or the look of one cell, by the numbers of its row and its column (a merged cell answers to every column it covers) |
 
 ### Pages
 
 | Tool | What it does |
 |---|---|
-| `pageCreate` | Add a page to a PDF template, blank or from its HTML, with a format, margins and a mode of its own |
+| `pageCreate` | Add a page to a PDF template, blank or from its HTML, with a format, margins and a mode of its own; the mode does not change later |
 | `pageUpdate` | Change the format, the orientation, the margins or the background of a PDF page, the size or the background of an image |
 | `pageMove` | Give a page of a PDF template another number |
 | `pageDuplicate` | Copy a page of a PDF template with its elements, right after the first one |
@@ -211,9 +211,9 @@ Building, changing and looking at a template costs no credit. A PDF or an image 
 | Tool | What it does |
 |---|---|
 | `rulesGet` | Read the rules the HTML of a PDF or of an image follows (places in px, no layout in flex or grid, inline styles), and the presets of images |
-| `htmlCheck` | Check the HTML of a page without saving it: what would refuse it and how to fix it, what is worth fixing, and the layers or the fields found in it |
+| `htmlCheck` | Check the HTML of a page without saving it: what would refuse it and how to fix it, what is worth fixing, the layers of an image and the fields found in it |
 | `htmlPreview` | Look at the HTML of a page before you save it, with data for a PDF or modifications for an image |
-| `pageHtmlGet` | Read the whole HTML of a page, to write it again at once with pageHtmlSet |
+| `pageHtmlGet` | Read the whole HTML of a page, to write it again at once with pageHtmlSet: the style of its body can go back as it is |
 | `pageHtmlSet` | Replace the whole HTML of a page (see rulesGet) |
 
 ### Versions

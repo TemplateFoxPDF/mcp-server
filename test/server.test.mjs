@@ -435,6 +435,17 @@ test("a page that is not given is the first one, a page that is given is that on
 });
 
 // What a client sends is not always what its model meant.
+test("the history of the credits is short when nothing is said of its length", async () => {
+  const asked = async (args) => {
+    api.requests.length = 0;
+    await callTool("transactionList", args);
+    return api.requests.at(-1).query;
+  };
+  assert.deepEqual(await asked({}), { limit: "20" });
+  assert.deepEqual(await asked({ limit: 200, offset: 20 }), { limit: "200", offset: "20" });
+  assert.equal(toolOf("transactionList").inputSchema.properties.limit.default, 20);
+});
+
 test("null is what was not given, and an object sent as text is that object", async () => {
   api.requests.length = 0;
   await callTool("sampleDataSet", { template_id: "sample", data: '{"client":{"name":"Ada"}}' });

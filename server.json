@@ -8,12 +8,12 @@
     "url": "https://github.com/TemplateFoxPDF/mcp-server",
     "source": "github"
   },
-  "version": "1.15.1",
+  "version": "1.15.2",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@templatefox/mcp-server",
-      "version": "1.15.1",
+      "version": "1.15.2",
       "transport": {
         "type": "stdio"
       },
