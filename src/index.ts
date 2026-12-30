@@ -1,27 +1,28 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { Request, Response } from "express";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { registerTools } from "./tools.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { BASE_URL, runWithApiKey } from "./api-client.js";
-import { INSTRUCTIONS } from "./instructions.js";
+import { ENDPOINTS, INSTRUCTIONS, SERVER_NAME, SERVER_TITLE } from "./generated.js";
+import { callTool, listedTools } from "./tools.js";
 
-const SERVER_NAME = "templatefox";
-const SERVER_TITLE = "TemplateFox";
-const SERVER_VERSION = "1.14.0";
+const SERVER_VERSION: string = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+).version;
 
-function createServer(): McpServer {
-  const server = new McpServer(
-    {
-      name: SERVER_NAME,
-      title: SERVER_TITLE,
-      version: SERVER_VERSION,
-    },
-    { instructions: INSTRUCTIONS },
+// The tools and their parameters come from the API as JSON Schema (generated.ts): they
+// are given as they are, so this is the server of the SDK that takes them so.
+function createServer(): Server {
+  const server = new Server(
+    { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION },
+    { capabilities: { tools: {} }, instructions: INSTRUCTIONS },
   );
-  registerTools(server);
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listedTools }));
+  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => callTool(params.name, params.arguments));
   return server;
 }
 
@@ -34,10 +35,8 @@ if (port) {
 
   // The addresses this server is reached at, the one we give out first. A request is
   // answered for the address it came to; an unknown host gets the first one.
-  const PUBLIC_URLS = (process.env.MCP_PUBLIC_URLS?.trim() || "https://mcp.templatefox.com/mcp https://mcp-server-599407781746.us-central1.run.app/mcp")
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((value) => new URL(value));
+  const announced = process.env.MCP_PUBLIC_URLS?.trim();
+  const PUBLIC_URLS = (announced ? announced.split(/\s+/) : ENDPOINTS).map((value) => new URL(value));
   // The OAuth authorization server is the TemplateFox API.
   const ISSUER = (process.env.OAUTH_ISSUER || BASE_URL).replace(/\/+$/, "");
   const WELL_KNOWN = "/.well-known/oauth-protected-resource";

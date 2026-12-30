@@ -2,18 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.TemplateFoxPDF/mcp-server",
   "title": "TemplateFox",
-  "description": "Write image templates with your own AI assistant, then render images and PDFs from them",
+  "description": "Build PDF and image templates with your AI assistant, then render documents from them",
   "websiteUrl": "https://templatefox.com/mcp",
   "repository": {
     "url": "https://github.com/TemplateFoxPDF/mcp-server",
     "source": "github"
   },
-  "version": "1.14.0",
+  "version": "1.14.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@templatefox/mcp-server",
-      "version": "1.14.0",
+      "version": "1.14.1",
       "transport": {
         "type": "stdio"
       },

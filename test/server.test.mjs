@@ -2,8 +2,7 @@
 // Run by `npm test` after `npm run build` (the CI job "MCP Server", and the publish
 // workflow before a release). manifest.json is written next to this file by
 // scripts/generate_mcp.py: the tools the server must list, and for each one a call and
-// the request the API must receive for it; and the names it no longer lists, each with
-// the answer it gives.
+// the request the API must receive for it.
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -23,12 +22,11 @@ const manifest = JSON.parse(readFileSync(join(HERE, "manifest.json"), "utf8"));
 const ENTRY = join(ROOT, process.env.MCP_TEST_ENTRY || "dist/index.js");
 const NODE_ARGS = (process.env.MCP_TEST_NODE_ARGS || "").split(" ").filter(Boolean);
 
-// The 13 tools listed before December 2026, and the route each one called. This list
-// is written here by hand and never regenerated: these names stay callable. Ten call
-// the route they always called. The three of the hosted authoring agent were retired
-// with it (decision of 2026-12-27, sub-plan 14 phase 8): their routes left the API, so
-// they have none here (null), and a call to one of them says what to call instead.
-const NAMES_OF_2026_12 = {
+// The names a tool had until December 2026, and the route each one called. Written here by
+// hand and never regenerated: these names stay callable. The last three were the tools of
+// the hosted authoring agent, retired with it: they have no route (null), and a call to
+// one of them says what to call instead.
+const OLD_NAMES = {
   generate_pdf: ["POST", "/v1/pdf/create"],
   generate_pdf_async: ["POST", "/v1/pdf/create-async"],
   get_pdf_job_status: ["GET", "/v1/pdf/jobs/sample"],
@@ -39,20 +37,39 @@ const NAMES_OF_2026_12 = {
   list_transactions: ["GET", "/v1/account/transactions"],
   generate_image: ["POST", "/v1/image/create"],
   get_template_layers: ["GET", "/v1/templates/sample/layers"],
+  get_authoring_rules: ["GET", "/v1/templates/authoring-contract"],
+  validate_template: ["POST", "/v1/templates/validate"],
+  preview_template: ["POST", "/v1/templates/preview"],
+  create_template: ["POST", "/v1/templates"],
+  update_template_html: ["PUT", "/v1/templates/sample/content"],
+  get_template_html: ["GET", "/v1/templates/sample/content"],
   author_template: null,
   revise_template: null,
   get_agent_job_status: null,
 };
-
-// The three of them that are no longer listed: the tools of the hosted authoring agent.
-// Written by hand as well: a name leaves the list on purpose, never by a regeneration.
-const NO_LONGER_LISTED = ["author_template", "revise_template", "get_agent_job_status"];
+const RETIRED = ["author_template", "revise_template", "get_agent_job_status"];
 // How many tools the server lists.
-const LISTED = 16;
+const LISTED = 76;
 
-// What a client of before December 2026 sent to each of the three, with everything it
-// could send. Written by hand: the server no longer knows these parameters.
+// What a client of before December 2026 sent: to a name that has a route, everything the
+// route needs; to a retired one, everything it could send.
 const OLD_CALLS = {
+  generate_pdf: { template_id: "sample", data: { a: 1 }, export_type: "url" },
+  generate_pdf_async: { template_id: "sample", data: { a: 1 }, export_type: "url", webhook_secret: "s".repeat(16) },
+  get_pdf_job_status: { job_id: "sample" },
+  list_pdf_jobs: { limit: 5, offset: 0, status: "pending" },
+  list_templates: { kind: "pdf" },
+  get_template_fields: { template_id: "sample" },
+  get_account_info: {},
+  list_transactions: { limit: 5, offset: 0 },
+  generate_image: { template_id: "sample", modifications: [{ name: "title", text: "Hello" }], export_type: "url" },
+  get_template_layers: { template_id: "sample" },
+  get_authoring_rules: {},
+  validate_template: { html: "<html></html>", preset: "og-image" },
+  preview_template: { html: "<html></html>", preset: "og-image" },
+  create_template: { name: "cover", html: "<html></html>", preset: "og-image" },
+  update_template_html: { template_id: "sample", html: "<html></html>" },
+  get_template_html: { template_id: "sample" },
   author_template: {
     instructions: "A cover for the blog",
     name: "blog-cover",
@@ -64,15 +81,8 @@ const OLD_CALLS = {
   revise_template: { template_id: "sample", feedback: "Make the title bigger" },
   get_agent_job_status: { job_id: "550e8400-e29b-41d4-a716-446655440000" },
 };
-// The four tools every one of their answers names: the way to write a template now.
-const WRITE_IT_YOURSELF = ["get_authoring_rules", "validate_template", "preview_template", "create_template"];
 
-// A call a client made before December 2026 to a name that is still listed.
-const callOf = (name) => manifest.tools.find((candidate) => candidate.name === name);
-// What a retired name answers.
-const retired = (name) => manifest.unlisted.find((candidate) => candidate.name === name);
-// The requests a tool made to the API: the check of an OAuth token is not one of them.
-const toolRequests = () => api.requests.filter((request) => request.path !== "/v1/account");
+const toolOf = (name) => manifest.tools.find((tool) => tool.name === name);
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
@@ -81,7 +91,7 @@ const PNG = Buffer.from(
 
 // --- The fake API -------------------------------------------------------------------
 
-const api = { requests: [], down: false, url: "", server: null };
+const api = { requests: [], pictures: ["1.png"], down: false, url: "", server: null };
 
 function credentialOf(headers) {
   return headers["x-api-key"] || (headers.authorization || "").replace(/^Bearer /, "");
@@ -89,9 +99,10 @@ function credentialOf(headers) {
 
 function answerApi(req, res, raw) {
   const url = new URL(req.url, "http://api.test");
-  if (url.pathname === "/files/preview.png") {
-    res.writeHead(200, { "content-type": "image/png" });
-    res.end(PNG);
+  // Pictures of a preview: 1.png, 2.png... are small, heavy.png does not hold in an answer
+  if (url.pathname.startsWith("/files/")) {
+    res.writeHead(url.pathname.includes("gone") ? 404 : 200, { "content-type": "image/png" });
+    res.end(url.pathname.includes("heavy") ? Buffer.alloc(800000, 1) : PNG);
     return;
   }
   api.requests.push({
@@ -122,14 +133,24 @@ function answerApi(req, res, raw) {
       detail: "Template limit reached (5/5 on free). Upgrade your plan to create more templates.",
     });
   }
+  // A parameter the API does not take, as FastAPI says it, with a copy of what was sent
+  if (credential === "sk_wrong_parameter") {
+    return json(422, {
+      detail: [
+        { type: "float_parsing", loc: ["body", "width"], msg: "Input should be a valid number", input: "wide" },
+        { type: "value_error", loc: ["body", "margins", "top"], msg: "Value error, 200 mm at most", input: 300 },
+      ],
+    });
+  }
   if (credential === "sk_refused") {
     return json(400, {
       detail: "The template breaks the authoring contract",
       errors: [{ rule: "no-flex-grid", message: "display:flex is not supported", element: "<div>" }],
     });
   }
-  if (url.pathname === "/v1/templates/preview") {
-    return json(200, { url: `${api.url}/files/preview.png`, expires_in: 3600, width: 1, height: 1 });
+  if (/^\/v1\/templates\/([^/]+\/)?preview$/.test(url.pathname)) {
+    const images = api.pictures.map((name, index) => ({ sheet: index + 1, url: `${api.url}/files/${name}` }));
+    return json(200, { url: images[0].url, sheet_count: images.length, images });
   }
   return json(200, { answered: `${req.method} ${url.pathname}` });
 }
@@ -282,7 +303,7 @@ test("a request is answered for the address it came to, an unknown host for the 
 
 test("an API key as a Bearer token goes to the API in x-api-key, unchecked", async () => {
   api.requests.length = 0;
-  const { status, message } = await callTool("get_account_info", {}, { authorization: "Bearer sk_bearer" });
+  const { status, message } = await callTool("accountGet", {}, { authorization: "Bearer sk_bearer" });
   assert.equal(status, 200);
   assert.equal(message.result.isError, false);
   assert.equal(api.requests.length, 1);
@@ -292,7 +313,7 @@ test("an API key as a Bearer token goes to the API in x-api-key, unchecked", asy
 
 test("an API key in x-api-key goes to the API in x-api-key, unchecked", async () => {
   api.requests.length = 0;
-  const { status, message } = await callTool("get_account_info", {}, { "x-api-key": "sk_header" });
+  const { status, message } = await callTool("accountGet", {}, { "x-api-key": "sk_header" });
   assert.equal(status, 200);
   assert.equal(message.result.isError, false);
   assert.equal(api.requests.length, 1);
@@ -302,7 +323,7 @@ test("an API key in x-api-key goes to the API in x-api-key, unchecked", async ()
 test("an OAuth access token is checked once, then goes to the API as a Bearer token", async () => {
   api.requests.length = 0;
   const headers = { authorization: "Bearer tfo_good" };
-  const first = await callTool("list_templates", {}, headers);
+  const first = await callTool("templateList", {}, headers);
   assert.equal(first.status, 200);
   assert.equal(first.message.result.isError, false);
   assert.deepEqual(api.requests.map((r) => `${r.method} ${r.path}`), ["GET /v1/account", "GET /v1/templates"]);
@@ -310,12 +331,12 @@ test("an OAuth access token is checked once, then goes to the API as a Bearer to
     assert.equal(request.headers.authorization, "Bearer tfo_good");
     assert.equal(request.headers["x-api-key"], undefined);
   }
-  await callTool("list_templates", {}, headers);
+  await callTool("templateList", {}, headers);
   assert.equal(api.requests.length, 3, "the verdict is kept for the next request");
 });
 
 test("an OAuth access token in x-api-key is taken as well", async () => {
-  const { status, message } = await callTool("list_templates", {}, { "x-api-key": "tfo_good" });
+  const { status, message } = await callTool("templateList", {}, { "x-api-key": "tfo_good" });
   assert.equal(status, 200);
   assert.equal(message.result.isError, false);
 });
@@ -345,7 +366,7 @@ test("the API does not answer: 503, and no verdict on the token", async () => {
 
 // --- What the server says of itself -----------------------------------------------------
 
-test("initialize sends the instructions drawn from the authoring contract", async () => {
+test("initialize sends the instructions, the name and the version of the package", async () => {
   const { status, message } = await rpc(
     "initialize",
     { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } },
@@ -355,162 +376,191 @@ test("initialize sends the instructions drawn from the authoring contract", asyn
   assert.equal(message.result.instructions, manifest.instructions);
   assert.equal(message.result.serverInfo.name, manifest.server.name);
   assert.equal(message.result.serverInfo.title, manifest.server.title);
+  const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  assert.equal(message.result.serverInfo.version, version);
 });
 
-test("tools/list: the tools of the manifest, each with its title and its annotations", async () => {
+test("tools/list: the tools of the manifest, and nothing of the routes behind them", async () => {
   const { message } = await rpc("tools/list", {}, withKey);
-  const listed = message.result.tools;
-  assert.deepEqual(listed.map((tool) => tool.name), manifest.tools.map((tool) => tool.name));
-  assert.equal(listed.length, LISTED);
-  for (const expected of manifest.tools) {
-    const tool = listed.find((candidate) => candidate.name === expected.name);
-    assert.equal(tool.title, expected.title, expected.name);
-    assert.equal(tool.description, expected.description, expected.name);
-    assert.deepEqual(tool.annotations, expected.annotations, expected.name);
-    assert.equal(tool.inputSchema.type, "object", expected.name);
-  }
+  assert.equal(message.result.tools.length, LISTED);
+  assert.deepEqual(
+    message.result.tools,
+    manifest.tools.map(({ name, title, description, inputSchema, annotations }) => ({
+      name, title, description, inputSchema, annotations,
+    })),
+  );
+  // An OAuth connection is given the same list as a key
+  const withToken = await rpc("tools/list", {}, { authorization: "Bearer tfo_good" });
+  assert.deepEqual(withToken.message.result.tools, message.result.tools);
 });
 
 // --- What each tool does ----------------------------------------------------------------
+
+/** The path of a request, with the values of a call written in it. */
+const pathOf = (tool) =>
+  tool.request.path.replace(/\{(\w+)\}/g, (_, name) => encodeURIComponent(tool.path[name]));
 
 test("each tool calls its route with the arguments it was given", async () => {
   for (const tool of manifest.tools) {
     api.requests.length = 0;
     const { message } = await callTool(tool.name, tool.arguments);
-    assert.equal(message.result.isError, false, tool.name);
+    assert.equal(message.result.isError, false, `${tool.name}: ${message.result.content[0].text}`);
     assert.equal(api.requests.length, 1, tool.name);
     const [request] = api.requests;
     assert.equal(request.method, tool.request.method, tool.name);
-    assert.equal(request.path, tool.request.path, tool.name);
+    assert.equal(request.path, pathOf(tool), tool.name);
     assert.deepEqual(request.query, tool.request.query, tool.name);
     assert.deepEqual(request.body, tool.request.body, tool.name);
-    const answer = JSON.parse(message.result.content[0].text);
-    if (!tool.returns_image) {
-      assert.deepEqual(answer, { answered: `${tool.request.method} ${tool.request.path}` }, tool.name);
-    }
+    if (tool.pictures) continue;
+    assert.equal(message.result.content.length, 1, tool.name);
+    // Compact JSON: an answer is read by a model, at each call
+    assert.equal(
+      message.result.content[0].text,
+      JSON.stringify({ answered: `${tool.request.method} ${pathOf(tool)}` }),
+      tool.name,
+    );
   }
 });
 
-test("the 13 names of before December 2026 are still answered: ten on their route, three retired", async () => {
-  const { message } = await rpc("tools/list", {}, withKey);
-  const listed = new Set(message.result.tools.map((tool) => tool.name));
-  assert.equal(Object.keys(NAMES_OF_2026_12).length, 13);
-  const withoutRoute = Object.keys(NAMES_OF_2026_12).filter((name) => NAMES_OF_2026_12[name] === null);
-  assert.deepEqual(withoutRoute, NO_LONGER_LISTED);
-  for (const [name, route] of Object.entries(NAMES_OF_2026_12)) {
-    assert.equal(listed.has(name), !NO_LONGER_LISTED.includes(name), name);
+test("a page that is not given is the first one, a page that is given is that one", async () => {
+  api.requests.length = 0;
+  await callTool("sectionList", { template_id: "sample" });
+  await callTool("sectionList", { template_id: "sample", page: 3 });
+  await callTool("sectionList", { template_id: "sample", page: null });
+  assert.deepEqual(api.requests.map((request) => request.path), [
+    "/v1/templates/sample/pages/1/sections",
+    "/v1/templates/sample/pages/3/sections",
+    "/v1/templates/sample/pages/1/sections",
+  ]);
+});
+
+// What a client sends is not always what its model meant.
+test("null is what was not given, and an object sent as text is that object", async () => {
+  api.requests.length = 0;
+  await callTool("sampleDataSet", { template_id: "sample", data: '{"client":{"name":"Ada"}}' });
+  await callTool("textUpdate", { template_id: "sample", element_id: "title", text: "[1]", color: null });
+  assert.deepEqual(api.requests.map((request) => request.body), [
+    { data: { client: { name: "Ada" } } },
+    { text: "[1]" },
+  ]);
+});
+
+test("a letter written as its code is that letter, anywhere in the call", async () => {
+  api.requests.length = 0;
+  await callTool("textUpdate", { template_id: "sample", element_id: "title", text: "Dur\\u00e9e \\u20AC \\ud83e\\udd8a" });
+  await callTool("sampleDataSet", { template_id: "sample", data: { items: [{ name: "caf\\u00e9", kept: "\\u0022 \\u12" }] } });
+  assert.deepEqual(api.requests.map((request) => request.body), [
+    { text: "Durée € 🦊" },
+    { data: { items: [{ name: "café", kept: "\\u0022 \\u12" }] } },
+  ]);
+});
+
+test("an empty text takes the tag off a version; a tag that is not given stays", async () => {
+  api.requests.length = 0;
+  await callTool("versionUpdate", { template_id: "sample", version_number: 2, tag: "", description: null });
+  assert.deepEqual(api.requests[0].body, { tag: null });
+});
+
+test("a parameter that does not exist, or that is missing: said before the API is asked", async () => {
+  api.requests.length = 0;
+  const wrong = await callTool("textCreate", { template_id: "sample", text: "Hello", colour: "#ff0000" });
+  assert.equal(wrong.message.result.isError, true);
+  assert.match(wrong.message.result.content[0].text, /^textCreate does not take colour\. It takes template_id, page, .*\bcolor\b.* Nothing was done\.$/);
+  const short = await callTool("elementGet", { template_id: "sample", element_id: "" });
+  assert.equal(short.message.result.isError, true);
+  assert.equal(short.message.result.content[0].text, "elementGet needs element_id. Nothing was done.");
+  // What the route takes and the tool does not offer is no parameter of the tool
+  const hidden = await callTool("pdfGenerate", { template_id: "sample", data: {}, export_type: "binary" });
+  assert.match(hidden.message.result.content[0].text, /^pdfGenerate does not take export_type\./);
+  assert.equal(api.requests.length, 0);
+});
+
+test("an id that would change the address reaches nothing", async () => {
+  const calls = [
+    ["versionDelete", { template_id: "sample", version_number: ".." }],
+    ["sectionDelete", { template_id: "sample", section_id: ".." }],
+    ["sectionDelete", { template_id: "sample", section_id: "." }],
+    ["templateDelete", { template_id: "sample/pages/1" }],
+    ["get_template_html", { template_id: ".." }],
+  ];
+  for (const [name, given] of calls) {
     api.requests.length = 0;
-    if (route === null) {
-      const call = await callTool(name, OLD_CALLS[name]);
-      assert.equal(call.message.error, undefined, `${name} is no longer a name the server answers to`);
-      assert.equal(call.message.result.isError, true, name);
-      assert.equal(api.requests.length, 0, name);
-      continue;
-    }
-    const [method, path] = route;
-    const tool = callOf(name);
-    assert.ok(tool, `${name} is no longer a name the server answers to`);
-    const call = await callTool(name, tool.arguments);
-    assert.equal(call.message.result.isError, false, name);
-    assert.equal(call.message.result.content.length, 1, name);
-    assert.equal(call.message.result.content[0].type, "text", name);
-    assert.equal(`${api.requests[0].method} ${api.requests[0].path}`, `${method} ${path}`, name);
-  }
-});
-
-// The assistant writes the template itself: TemplateFox no longer has an agent of its
-// own. The three tools it had are not offered, and nothing the server says names them.
-test("the tools of the retired agent are not listed, and nothing the server says names them", async () => {
-  assert.deepEqual(manifest.unlisted.map((tool) => tool.name), NO_LONGER_LISTED);
-  const { message } = await rpc("tools/list", {}, withKey);
-  const said = [manifest.instructions, JSON.stringify(message.result.tools)].join("\n");
-  for (const name of NO_LONGER_LISTED) {
-    assert.equal(message.result.tools.some((tool) => tool.name === name), false, `${name} is listed`);
-    assert.equal(said.includes(name), false, `${name} is named in the list or in the instructions`);
-  }
-  assert.equal(message.result.tools.some((tool) => /agent/i.test(JSON.stringify(tool))), false);
-  // An OAuth connection is given the same list as a key
-  const withToken = await rpc("tools/list", {}, { authorization: "Bearer tfo_good" });
-  assert.deepEqual(
-    withToken.message.result.tools.map((tool) => tool.name),
-    message.result.tools.map((tool) => tool.name),
-  );
-});
-
-// Until December 2026 these three names had a model of TemplateFox write the template,
-// for 25 and 10 credits. They were retired: a call is answered, never sent to the API.
-test("a call to a retired tool by its old name says what to call instead, and reaches nothing", async () => {
-  const { message: list } = await rpc("tools/list", {}, withKey);
-  const listed = new Set(list.result.tools.map((tool) => tool.name));
-  for (const name of NO_LONGER_LISTED) {
-    const expected = retired(name);
-    assert.ok(expected, `${name} is not in the manifest`);
-    for (const headers of [withKey, { "x-api-key": "sk_header" }, { authorization: "Bearer tfo_good" }]) {
-      api.requests.length = 0;
-      const { status, message } = await callTool(name, OLD_CALLS[name], headers);
-      assert.equal(status, 200, name);
-      assert.equal(message.error, undefined, name);
-      // Marked as an error, so that the assistant reads it and does not wait for a job
-      assert.equal(message.result.isError, true, name);
-      assert.equal(message.result.content.length, 1, name);
-      assert.equal(message.result.content[0].type, "text", name);
-      assert.equal(message.result.content[0].text, expected.answer, name);
-      // Nothing was asked of the API: no job queued, no credit to charge, no model to run
-      assert.deepEqual(toolRequests(), [], name);
-    }
-    // The same indication in the three answers, and only tools the server lists
-    const answer = expected.answer;
-    assert.ok(answer.startsWith(`${name} was retired`), name);
-    assert.ok(answer.includes("no credit was spent"), name);
-    for (const tool of WRITE_IT_YOURSELF) {
-      assert.ok(answer.includes(tool), `${name} does not say to call ${tool}`);
-    }
-    for (const tool of expected.instead) {
-      assert.ok(listed.has(tool), `${name} sends to ${tool}, which is not listed`);
-      assert.ok(answer.includes(tool), `${name} does not name ${tool}`);
-    }
-    assert.equal(/\d+ credits?/.test(answer), false, `${name} still gives a price`);
-  }
-});
-
-test("a retired name is answered whatever it is sent, and whoever calls", async () => {
-  for (const name of NO_LONGER_LISTED) {
-    const { answer } = retired(name);
-    api.requests.length = 0;
-    // Nothing, something else, or what a client of before sent: no parameter is checked
-    for (const args of [{}, undefined, { anything: ["at", "all"] }, OLD_CALLS[name]]) {
-      const { status, message } = await callTool(name, args);
-      assert.equal(status, 200, name);
-      assert.equal(message.error, undefined, name);
-      assert.equal(message.result.isError, true, name);
-      assert.equal(message.result.content[0].text, answer, name);
-    }
-    // A team with no credit left gets the same answer: there is nothing to pay for
-    for (const key of ["sk_broke", "sk_out_of_credits", "sk_at_the_limit"]) {
-      const { message } = await callTool(name, OLD_CALLS[name], { "x-api-key": key });
-      assert.equal(message.result.content[0].text, answer, `${name} with ${key}`);
-    }
+    const { result } = (await callTool(name, given)).message;
+    assert.equal(result.isError, true, name);
+    assert.match(result.content[0].text, /takes an id for \w+, as the tools give it\. Nothing was done\.$/);
     assert.equal(api.requests.length, 0, name);
-  }
-  // Even when the API does not answer
-  api.down = true;
-  try {
-    const { message } = await callTool("author_template", OLD_CALLS.author_template);
-    assert.equal(message.result.content[0].text, retired("author_template").answer);
-  } finally {
-    api.down = false;
   }
 });
 
 test("a name the server never had is refused", async () => {
   api.requests.length = 0;
-  const { message } = await callTool("delete_template", { template_id: "sample" });
-  assert.ok(message.error || message.result.isError);
+  for (const name of ["delete_template", "toString", "__proto__"]) {
+    const { message } = await callTool(name, { template_id: "sample" });
+    assert.equal(message.result.isError, true, name);
+    assert.equal(message.result.content[0].text, `There is no tool named ${name}. Nothing was done.`);
+  }
   assert.equal(api.requests.length, 0);
 });
 
+// --- The names of before ----------------------------------------------------------------
+
+test("the names of before December 2026 are not listed, and nothing the server says names them", async () => {
+  assert.deepEqual(Object.keys({ ...manifest.oldNames, ...manifest.retiredNames }), Object.keys(OLD_NAMES));
+  const { message } = await rpc("tools/list", {}, withKey);
+  const said = manifest.instructions + JSON.stringify(message.result.tools);
+  for (const name of Object.keys(OLD_NAMES)) assert.equal(said.includes(name), false, name);
+  assert.equal(/\bagent\b/i.test(said), false);
+});
+
+test("an old name calls the route it always called, with all it was given", async () => {
+  for (const [name, route] of Object.entries(OLD_NAMES)) {
+    if (!route) continue;
+    api.requests.length = 0;
+    const { message } = await callTool(name, OLD_CALLS[name]);
+    assert.equal(message.result.isError, false, name);
+    assert.equal(message.result.content[0].type, "text", name);
+    const [request] = api.requests;
+    assert.equal(`${request.method} ${request.path}`, route.join(" "), name);
+    const { template_id, job_id, ...rest } = OLD_CALLS[name];
+    const sent = request.method === "GET" ? request.query : request.body;
+    for (const [key, value] of Object.entries(rest)) {
+      assert.deepEqual(sent[key], request.method === "GET" ? String(value) : value, `${name}.${key}`);
+    }
+  }
+  // It ignores what it does not know, as it did
+  const { message } = await callTool("list_templates", { anything: true });
+  assert.equal(message.result.isError, false);
+});
+
+test("a retired name says what to call instead, whatever it is sent, and reaches nothing", async () => {
+  const listed = new Set(manifest.tools.map((tool) => tool.name));
+  api.down = true;
+  try {
+    for (const name of RETIRED) {
+      const answer = manifest.retiredNames[name];
+      assert.ok(answer.startsWith(`${name} was retired`) && answer.includes("no credit was spent"), name);
+      const named = answer.match(/\b[a-z]+(?:[A-Z][a-z]+)+\b/g);
+      for (const tool of named) if (tool !== "TemplateFox") assert.ok(listed.has(tool), `${name} sends to ${tool}`);
+      for (const args of [{}, undefined, { anything: ["at", "all"] }, OLD_CALLS[name]]) {
+        for (const headers of [withKey, { "x-api-key": "sk_broke" }]) {
+          api.requests.length = 0;
+          const { status, message } = await callTool(name, args, headers);
+          assert.equal(status, 200, name);
+          // Marked as an error, so that the assistant reads it and does not wait for a job
+          assert.deepEqual(message.result, { content: [{ type: "text", text: answer }], isError: true }, name);
+          assert.equal(api.requests.length, 0, name);
+        }
+      }
+    }
+  } finally {
+    api.down = false;
+  }
+});
+
+// --- What a refusal says ------------------------------------------------------------------
+
 test("an error of the API comes back as it is, marked as an error", async () => {
-  const { status, message } = await callTool("validate_template", { html: "<html></html>" }, { "x-api-key": "sk_refused" });
+  const { status, message } = await callTool("htmlCheck", { html: "<html></html>" }, { "x-api-key": "sk_refused" });
   assert.equal(status, 200);
   assert.equal(message.result.isError, true);
   assert.deepEqual(JSON.parse(message.result.content[0].text), {
@@ -519,22 +569,47 @@ test("an error of the API comes back as it is, marked as an error", async () => 
   });
 });
 
+test("a parameter the API does not take: its name and why, without a copy of what was sent", async () => {
+  const { message } = await callTool(
+    "pageUpdate", { template_id: "sample", width: "wide" }, { "x-api-key": "sk_wrong_parameter" });
+  assert.equal(message.result.isError, true);
+  assert.deepEqual(JSON.parse(message.result.content[0].text), {
+    detail: "width: Input should be a valid number. margins.top: 200 mm at most",
+  });
+});
+
+test("the API is not there: a read can be tried again, a change is to be checked first", async () => {
+  const child = await startServer({ TEMPLATEFOX_BASE_URL: "http://127.0.0.1:9" });
+  const { url } = mcp;
+  mcp.url = child.url;
+  try {
+    const read = await callTool("templateList", {});
+    assert.equal(read.message.result.content[0].text, "The TemplateFox API did not answer. Try again in a minute.");
+    const change = await callTool("textUpdate", { template_id: "sample", element_id: "title", text: "Hello" });
+    assert.equal(change.message.result.isError, true);
+    assert.match(change.message.result.content[0].text, /the change may have been made: read what is there/);
+  } finally {
+    mcp.url = url;
+    child.child.kill();
+  }
+});
+
 // A tool result states why the call was refused and sells nothing: the directories of
 // ChatGPT and of Claude refuse a result that promotes a purchase.
 test("out of credits: the refusal says so and where the balance is, without a call to buy", async () => {
   for (const key of ["sk_broke", "sk_out_of_credits"]) {
-    const { message } = await callTool("generate_image", { template_id: "sample" }, { "x-api-key": key });
+    const { message } = await callTool("imageGenerate", { template_id: "sample" }, { "x-api-key": key });
     assert.equal(message.result.isError, true, key);
     assert.deepEqual(JSON.parse(message.result.content[0].text), {
-      detail: "Insufficient credits. get_account_info gives the credits the team has left.",
+      detail: "Insufficient credits. accountGet gives the credits the team has left.",
     }, key);
   }
 });
 
 test("at the template limit of the plan: the refusal gives the count, without a call to upgrade", async () => {
   const { message } = await callTool(
-    "create_template",
-    { name: "cover", html: "<html></html>" },
+    "templateCreate",
+    { name: "cover" },
     { "x-api-key": "sk_at_the_limit" },
   );
   assert.equal(message.result.isError, true);
@@ -543,21 +618,34 @@ test("at the template limit of the plan: the refusal gives the count, without a 
   });
 });
 
-test("preview_template returns the image itself after its address", async () => {
-  const tool = manifest.tools.find((candidate) => candidate.returns_image);
-  assert.equal(tool.name, "preview_template");
-  const { message } = await callTool(tool.name, tool.arguments);
-  const [text, image] = message.result.content;
-  assert.equal(JSON.parse(text.text).url, `${api.url}/files/preview.png`);
-  assert.equal(image.type, "image");
-  assert.equal(image.mimeType, "image/png");
-  assert.equal(image.data, PNG.toString("base64"));
+// --- The pictures ---------------------------------------------------------------------------
+
+test("a preview shows its pictures after their addresses, one per sheet", async () => {
+  api.pictures = ["1.png", "2.png", "3.png"];
+  for (const name of ["templatePreview", "htmlPreview"]) {
+    const tool = toolOf(name);
+    assert.equal(tool.pictures, true);
+    const { message } = await callTool(name, tool.arguments);
+    const [text, ...pictures] = message.result.content;
+    assert.equal(JSON.parse(text.text).images.length, 3);
+    assert.deepEqual(pictures, Array(3).fill({ type: "image", data: PNG.toString("base64"), mimeType: "image/png" }));
+  }
+});
+
+test("a picture that does not hold in the answer, or that is gone, is said", async () => {
+  api.pictures = ["1.png", "heavy.png", "3.png", "gone.png"];
+  const { message } = await callTool("templatePreview", { template_id: "sample" });
+  assert.equal(message.result.isError, false);
+  assert.deepEqual(message.result.content.map((part) => part.type), ["text", "image", "image", "text"]);
+  assert.equal(message.result.content[3].text, "Not shown here: sheet 2, 4. The url of each one opens it.");
+  assert.ok(JSON.stringify(message).length < 1_000_000);
+  api.pictures = ["1.png"];
 });
 
 test("a template of 300 kB goes through", async () => {
   api.requests.length = 0;
   const html = "<html>" + "x".repeat(300000) + "</html>";
-  const { status, message } = await callTool("validate_template", { html });
+  const { status, message } = await callTool("htmlCheck", { html });
   assert.equal(status, 200);
   assert.equal(message.result.isError, false);
   assert.equal(api.requests[0].body.html.length, html.length);
@@ -634,26 +722,37 @@ test("stdio: the key of TEMPLATEFOX_API_KEY goes to the API in x-api-key", async
     send({ id: 2, method: "tools/list", params: {} });
     const listed = (await answerTo(2)).result.tools.map((tool) => tool.name);
     assert.deepEqual(listed, manifest.tools.map((tool) => tool.name));
-    for (const name of Object.keys(NAMES_OF_2026_12)) {
-      assert.equal(listed.includes(name), !NO_LONGER_LISTED.includes(name), name);
-    }
-
-    send({ id: 3, method: "tools/call", params: { name: "get_account_info", arguments: {} } });
+    send({ id: 3, method: "tools/call", params: { name: "accountGet", arguments: {} } });
     const called = await answerTo(3);
     assert.equal(called.result.isError, false);
     assert.equal(api.requests.length, 1);
     assert.equal(api.requests[0].path, "/v1/account");
     assert.equal(api.requests[0].headers["x-api-key"], "sk_stdio");
 
-    // The package too answers to a name it no longer lists: retired, and nothing is sent
-    for (const [id, name] of NO_LONGER_LISTED.map((name, index) => [4 + index, name])) {
-      send({ id, method: "tools/call", params: { name, arguments: OLD_CALLS[name] } });
-      const old = await answerTo(id);
-      assert.equal(old.error, undefined, name);
-      assert.equal(old.result.isError, true, name);
-      assert.equal(old.result.content[0].text, retired(name).answer, name);
-    }
-    assert.equal(api.requests.length, 1, "a retired name sent a request to the API");
+    // The package too answers to the names of before
+    send({ id: 4, method: "tools/call", params: { name: "get_account_info", arguments: {} } });
+    assert.equal((await answerTo(4)).result.isError, false);
+    send({ id: 5, method: "tools/call", params: { name: "author_template", arguments: {} } });
+    assert.equal((await answerTo(5)).result.content[0].text, manifest.retiredNames.author_template);
+    assert.equal(api.requests.length, 2, "a retired name sent a request to the API");
+  } finally {
+    child.kill();
+  }
+});
+
+test("stdio without a key: the call says which one is missing", async () => {
+  const child = spawn(process.execPath, [...NODE_ARGS, ENTRY], {
+    cwd: ROOT,
+    env: { ...process.env, PORT: "", TEMPLATEFOX_BASE_URL: api.url, TEMPLATEFOX_API_KEY: "" },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  try {
+    child.stdin.write(
+      JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "accountGet" } }) + "\n");
+    const [line] = await once(child.stdout, "data");
+    const { result } = JSON.parse(line);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /^TEMPLATEFOX_API_KEY is required\./);
   } finally {
     child.kill();
   }
